@@ -1,0 +1,11 @@
+{
+  "name": "gemma-native",
+  "version": "1.0.0",
+  "description": "Native Expo module for Gemma 4 on-device inference via MediaPipe LLM Inference API",
+  "main": "index.ts",
+  "types": "index.ts",
+  "peerDependencies": {
+    "expo": "*",
+    "expo-modules-core": "*"
+  }
+}

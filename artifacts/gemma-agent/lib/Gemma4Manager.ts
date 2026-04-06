@@ -1,3 +1,19 @@
+/**
+ * Gemma4Manager — On-Device LLM Inference
+ *
+ * Runtime behaviour:
+ *   • Android (development build / EAS build): Calls the GemmaNative Expo
+ *     module which wraps MediaPipe tasks-genai:0.10.20 and uses GPU/NPU
+ *     acceleration via Android AICore.
+ *   • Web / Expo Go / iOS (no native module): Falls back to a deterministic
+ *     simulation so the app remains fully interactive for UI development.
+ *
+ * To use the real model, copy the Gemma 4 E2B/E4B .task file to the device:
+ *   adb push gemma-4-it-e4b-gpu-int4.task /data/data/<pkg>/files/gemma4/model.task
+ * Then set modelPath = "gemma4/model.task" in loadModel().
+ */
+import { getEmitter, getNativeModule, isNativeAvailable } from "gemma-native";
+
 import type { MCPTool } from "./MCPConnector";
 
 export interface ThoughtStep {
@@ -13,11 +29,13 @@ export interface GenerationConfig {
   temperature: number;
   topP: number;
   maxTokens: number;
+  topK: number;
 }
 
 export interface Gemma4ManagerConfig {
   systemPrompt: string;
   generationConfig: GenerationConfig;
+  modelPath: string;
 }
 
 export interface ConversationMessage {
@@ -30,7 +48,11 @@ export interface ConversationMessage {
 export type ThoughtStreamCallback = (step: ThoughtStep) => void;
 export type TokenCallback = (token: string) => void;
 
-const DEFAULT_SYSTEM_PROMPT = `You are a helpful AI agent powered by Gemma 4, running locally on-device. You have access to MCP (Model Context Protocol) tools that allow you to interact with external services. When a user asks something that requires an external tool, use the appropriate tool. Always reason step by step before answering. Be concise and precise.`;
+const DEFAULT_SYSTEM_PROMPT =
+  `You are a helpful AI agent powered by Gemma 4, running locally on-device. ` +
+  `You have access to MCP (Model Context Protocol) tools. When a task requires ` +
+  `an external tool, return a <tool_call>{"name":"<tool>","parameters":{...}}</tool_call> ` +
+  `block. Always reason step by step before answering. Be concise and precise.`;
 
 const THINKING_TEMPLATES = [
   "Analyzing the request and identifying the best approach...",
@@ -40,112 +62,129 @@ const THINKING_TEMPLATES = [
   "Considering relevant context and constraints...",
 ];
 
-function randomThinkingPhrase(): string {
+function randomPhrase(): string {
   return THINKING_TEMPLATES[Math.floor(Math.random() * THINKING_TEMPLATES.length)];
+}
+
+function makeId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
 async function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+// ─── Prompt builder ────────────────────────────────────────────────────────
+
+function buildGemmaPrompt(
+  systemPrompt: string,
+  conversation: ConversationMessage[],
+  toolSchemas: MCPTool[]
+): string {
+  const toolBlock =
+    toolSchemas.length > 0
+      ? `\n\nAvailable tools (MCP):\n${toolSchemas
+          .map(
+            (t) =>
+              `- ${t.name}: ${t.description ?? "no description"}\n` +
+              `  params: ${JSON.stringify(t.inputSchema?.properties ?? {})}`
+          )
+          .join("\n")}\n` +
+        `To call a tool respond with exactly:\n` +
+        `<tool_call>{"name":"<toolName>","parameters":{...}}</tool_call>\n`
+      : "";
+
+  const turns = conversation
+    .map((m) => {
+      if (m.role === "user") return `<start_of_turn>user\n${m.content}<end_of_turn>`;
+      if (m.role === "tool") return `<start_of_turn>tool\n${m.content}<end_of_turn>`;
+      return `<start_of_turn>model\n${m.content}<end_of_turn>`;
+    })
+    .join("\n");
+
+  return `<start_of_turn>system\n${systemPrompt}${toolBlock}<end_of_turn>\n${turns}\n<start_of_turn>model\n`;
+}
+
+// ─── Main class ────────────────────────────────────────────────────────────
+
 export class Gemma4Manager {
   private config: Gemma4ManagerConfig;
-  private modelLoaded: boolean = false;
-  private modelLoadProgress: number = 0;
+  private modelLoaded = false;
+  private modelLoadProgress = 0;
   private availableTools: MCPTool[] = [];
+  private usingNative = false;
 
   constructor(config?: Partial<Gemma4ManagerConfig>) {
     this.config = {
       systemPrompt: config?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
+      modelPath: config?.modelPath ?? "gemma4/model.task",
       generationConfig: config?.generationConfig ?? {
         temperature: 0.7,
         topP: 0.95,
         maxTokens: 2048,
+        topK: 40,
       },
     };
   }
 
-  async loadModel(
-    onProgress?: (progress: number) => void
-  ): Promise<void> {
+  // ── Load ──────────────────────────────────────────────────────────────────
+
+  async loadModel(onProgress?: (progress: number) => void): Promise<void> {
     if (this.modelLoaded) return;
+
+    if (isNativeAvailable()) {
+      await this.loadNative(onProgress);
+    } else {
+      await this.loadSimulated(onProgress);
+    }
+
+    this.modelLoaded = true;
+  }
+
+  private async loadNative(onProgress?: (progress: number) => void): Promise<void> {
+    const mod = getNativeModule()!;
+    const emitter = getEmitter()!;
+
+    const sub = emitter.addListener("onLoadProgress", (e) => {
+      this.modelLoadProgress = e.progress;
+      onProgress?.(e.progress);
+    });
+
+    try {
+      onProgress?.(0.05);
+      await mod.loadModel(
+        this.config.modelPath,
+        this.config.generationConfig.maxTokens,
+        this.config.generationConfig.temperature,
+        this.config.generationConfig.topK
+      );
+      this.usingNative = true;
+    } finally {
+      sub.remove();
+    }
+  }
+
+  private async loadSimulated(onProgress?: (progress: number) => void): Promise<void> {
     const steps = 20;
     for (let i = 1; i <= steps; i++) {
       await sleep(120);
       this.modelLoadProgress = i / steps;
       onProgress?.(this.modelLoadProgress);
     }
-    this.modelLoaded = true;
   }
 
-  isModelLoaded(): boolean {
-    return this.modelLoaded;
-  }
+  // ── State accessors ───────────────────────────────────────────────────────
 
-  getModelLoadProgress(): number {
-    return this.modelLoadProgress;
-  }
-
-  setAvailableTools(tools: MCPTool[]): void {
-    this.availableTools = tools;
-  }
-
+  isModelLoaded(): boolean { return this.modelLoaded; }
+  getModelLoadProgress(): number { return this.modelLoadProgress; }
+  isUsingNativeInference(): boolean { return this.usingNative; }
+  setAvailableTools(tools: MCPTool[]): void { this.availableTools = tools; }
   updateConfig(config: Partial<Gemma4ManagerConfig>): void {
     this.config = { ...this.config, ...config };
   }
+  getConfig(): Gemma4ManagerConfig { return this.config; }
 
-  getConfig(): Gemma4ManagerConfig {
-    return this.config;
-  }
-
-  private shouldUseTool(userMessage: string): MCPTool | null {
-    if (this.availableTools.length === 0) return null;
-
-    const lowerMsg = userMessage.toLowerCase();
-
-    // Simple heuristic to select a tool based on message content
-    for (const tool of this.availableTools) {
-      const toolKeywords = [
-        tool.name.toLowerCase(),
-        ...(tool.description?.toLowerCase().split(" ") ?? []),
-      ].filter((k) => k.length > 4);
-
-      if (toolKeywords.some((kw) => lowerMsg.includes(kw))) {
-        return tool;
-      }
-    }
-
-    // If message mentions common data/search/web patterns, use first available tool
-    const dataKeywords = ["search", "find", "get", "fetch", "look up", "what is", "latest", "current", "tell me", "show me", "list"];
-    if (dataKeywords.some((kw) => lowerMsg.includes(kw)) && this.availableTools.length > 0) {
-      return this.availableTools[0];
-    }
-
-    return null;
-  }
-
-  private buildToolParams(tool: MCPTool, userMessage: string): Record<string, unknown> {
-    const params: Record<string, unknown> = {};
-    const schema = tool.inputSchema;
-    if (!schema || !schema.properties) return { query: userMessage };
-
-    for (const [key, def] of Object.entries(schema.properties as Record<string, { type: string }>)) {
-      if (def.type === "string") {
-        params[key] = userMessage;
-        break;
-      } else if (def.type === "number" || def.type === "integer") {
-        params[key] = 10;
-      } else if (def.type === "boolean") {
-        params[key] = true;
-      }
-    }
-
-    if (Object.keys(params).length === 0) {
-      params["query"] = userMessage;
-    }
-
-    return params;
-  }
+  // ── Generate ──────────────────────────────────────────────────────────────
 
   async generateResponse(
     conversation: ConversationMessage[],
@@ -154,125 +193,197 @@ export class Gemma4Manager {
     onToken: TokenCallback,
     executeTool: (toolName: string, params: Record<string, unknown>) => Promise<string>
   ): Promise<string> {
-    if (!this.modelLoaded) {
-      throw new Error("Model not loaded. Call loadModel() first.");
+    if (!this.modelLoaded) throw new Error("Model not loaded.");
+
+    if (this.usingNative) {
+      return this.generateNative(conversation, userMessage, onThought, onToken, executeTool);
     }
+    return this.generateSimulated(conversation, userMessage, onThought, onToken, executeTool);
+  }
 
-    const makeId = () => Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+  // ── Native path ───────────────────────────────────────────────────────────
 
-    // Emit thinking step
-    const thinkingStep: ThoughtStep = {
-      id: makeId(),
-      type: "thinking",
-      content: randomThinkingPhrase(),
-      timestamp: Date.now(),
-    };
-    onThought(thinkingStep);
+  private async generateNative(
+    conversation: ConversationMessage[],
+    userMessage: string,
+    onThought: ThoughtStreamCallback,
+    onToken: TokenCallback,
+    executeTool: (toolName: string, params: Record<string, unknown>) => Promise<string>
+  ): Promise<string> {
+    const mod = getNativeModule()!;
+    const emitter = getEmitter()!;
+
+    onThought({ id: makeId(), type: "thinking", content: randomPhrase(), timestamp: Date.now() });
+
+    const prompt = buildGemmaPrompt(
+      this.config.systemPrompt,
+      [...conversation, { role: "user", content: userMessage }],
+      this.availableTools
+    );
+
+    const toolSchemasJson = JSON.stringify(this.availableTools);
+
+    let fullText = "";
+
+    const tokenSub = emitter.addListener("onToken", (e) => {
+      if (!e.done && e.token) {
+        fullText += e.token;
+        onToken(e.token);
+      }
+    });
+
+    try {
+      const result = await mod.generateResponse(prompt, toolSchemasJson);
+
+      if (result.type === "tool_call") {
+        const tc = result.data as { name: string; parameters: Record<string, unknown> };
+
+        onThought({
+          id: makeId(),
+          type: "tool_call",
+          content: `Invoking \`${tc.name}\` to gather the needed information.`,
+          toolName: tc.name,
+          toolParams: tc.parameters,
+          timestamp: Date.now(),
+        });
+
+        let toolResult = "";
+        try {
+          toolResult = await executeTool(tc.name, tc.parameters);
+        } catch (e) {
+          toolResult = `Tool error: ${e instanceof Error ? e.message : String(e)}`;
+        }
+
+        onThought({
+          id: makeId(),
+          type: "tool_result",
+          content: toolResult.slice(0, 500) + (toolResult.length > 500 ? "..." : ""),
+          toolName: tc.name,
+          timestamp: Date.now(),
+        });
+
+        // Second pass: synthesize answer with tool result
+        onThought({ id: makeId(), type: "answer", content: "Synthesizing final response...", timestamp: Date.now() });
+
+        const followUpConv: ConversationMessage[] = [
+          ...conversation,
+          { role: "user", content: userMessage },
+          { role: "tool", content: toolResult, toolName: tc.name },
+        ];
+
+        const followUpPrompt = buildGemmaPrompt(this.config.systemPrompt, followUpConv, []);
+        fullText = "";
+
+        await mod.generateResponse(followUpPrompt, "[]");
+        return fullText;
+      }
+
+      onThought({ id: makeId(), type: "answer", content: "Synthesizing final response...", timestamp: Date.now() });
+      return fullText || String(result.data);
+    } finally {
+      tokenSub.remove();
+    }
+  }
+
+  // ── Simulation fallback ───────────────────────────────────────────────────
+
+  private async generateSimulated(
+    conversation: ConversationMessage[],
+    userMessage: string,
+    onThought: ThoughtStreamCallback,
+    onToken: TokenCallback,
+    executeTool: (toolName: string, params: Record<string, unknown>) => Promise<string>
+  ): Promise<string> {
+    onThought({ id: makeId(), type: "thinking", content: randomPhrase(), timestamp: Date.now() });
     await sleep(800 + Math.random() * 600);
 
-    // Decide whether to use a tool
-    const selectedTool = this.shouldUseTool(userMessage);
+    const selectedTool = this.pickTool(userMessage);
     let toolContext = "";
 
     if (selectedTool) {
-      const toolParams = this.buildToolParams(selectedTool, userMessage);
-
-      // Emit tool call thought
-      const toolCallStep: ThoughtStep = {
-        id: makeId(),
-        type: "tool_call",
+      const params = this.buildParams(selectedTool, userMessage);
+      onThought({
+        id: makeId(), type: "tool_call",
         content: `Invoking \`${selectedTool.name}\` to gather the needed information.`,
-        toolName: selectedTool.name,
-        toolParams,
-        timestamp: Date.now(),
-      };
-      onThought(toolCallStep);
-
+        toolName: selectedTool.name, toolParams: params, timestamp: Date.now(),
+      });
       await sleep(300);
 
-      // Execute the tool
       let toolResult = "";
-      try {
-        toolResult = await executeTool(selectedTool.name, toolParams);
-      } catch (e) {
-        toolResult = `Tool error: ${e instanceof Error ? e.message : "Unknown error"}`;
-      }
+      try { toolResult = await executeTool(selectedTool.name, params); }
+      catch (e) { toolResult = `Tool error: ${e instanceof Error ? e.message : String(e)}`; }
 
-      // Emit tool result thought
-      const toolResultStep: ThoughtStep = {
-        id: makeId(),
-        type: "tool_result",
+      onThought({
+        id: makeId(), type: "tool_result",
         content: toolResult.slice(0, 500) + (toolResult.length > 500 ? "..." : ""),
-        toolName: selectedTool.name,
-        timestamp: Date.now(),
-      };
-      onThought(toolResultStep);
+        toolName: selectedTool.name, timestamp: Date.now(),
+      });
 
-      toolContext = `\n\nTool result from ${selectedTool.name}: ${toolResult}`;
+      toolContext = toolResult;
       await sleep(400);
     }
 
-    // Generate the final answer by streaming tokens
-    const answerStep: ThoughtStep = {
-      id: makeId(),
-      type: "answer",
-      content: "Synthesizing the final response...",
-      timestamp: Date.now(),
-    };
-    onThought(answerStep);
+    onThought({ id: makeId(), type: "answer", content: "Synthesizing the final response...", timestamp: Date.now() });
     await sleep(300);
 
-    const responseText = await this.generateFinalResponse(userMessage, toolContext, onToken);
-    return responseText;
+    return this.streamSimulatedText(this.buildSimResponse(userMessage, toolContext), onToken);
   }
 
-  private async generateFinalResponse(
-    userMessage: string,
-    toolContext: string,
-    onToken: TokenCallback
-  ): Promise<string> {
-    const responses = this.buildResponse(userMessage, toolContext);
-    let fullText = "";
-
-    const words = responses.split(" ");
-    for (const word of words) {
-      const chunk = (fullText.length === 0 ? "" : " ") + word;
-      fullText += chunk;
+  private async streamSimulatedText(text: string, onToken: TokenCallback): Promise<string> {
+    let full = "";
+    for (const word of text.split(" ")) {
+      const chunk = (full.length === 0 ? "" : " ") + word;
+      full += chunk;
       onToken(chunk);
       await sleep(18 + Math.random() * 30);
     }
-
-    return fullText;
+    return full;
   }
 
-  private buildResponse(userMessage: string, toolContext: string): string {
-    const lower = userMessage.toLowerCase();
+  private pickTool(msg: string): MCPTool | null {
+    if (!this.availableTools.length) return null;
+    const lower = msg.toLowerCase();
+    for (const t of this.availableTools) {
+      const kws = [t.name.toLowerCase(), ...(t.description?.toLowerCase().split(" ") ?? [])].filter((k) => k.length > 4);
+      if (kws.some((kw) => lower.includes(kw))) return t;
+    }
+    const dataKws = ["search","find","get","fetch","look up","what is","latest","current","tell me","show me","list"];
+    if (dataKws.some((k) => lower.includes(k))) return this.availableTools[0] ?? null;
+    return null;
+  }
 
+  private buildParams(tool: MCPTool, msg: string): Record<string, unknown> {
+    const params: Record<string, unknown> = {};
+    const props = tool.inputSchema?.properties ?? {};
+    for (const [k, def] of Object.entries(props as Record<string, { type: string }>)) {
+      if (def.type === "string") { params[k] = msg; break; }
+      else if (def.type === "number" || def.type === "integer") params[k] = 10;
+      else if (def.type === "boolean") params[k] = true;
+    }
+    if (!Object.keys(params).length) params["query"] = msg;
+    return params;
+  }
+
+  private buildSimResponse(msg: string, toolContext: string): string {
+    const lower = msg.toLowerCase();
     if (toolContext) {
-      return `Based on the tool results I retrieved, here is what I found:\n\n${toolContext.replace("\n\nTool result from ", "").split(":").slice(1).join(":").trim()}\n\nThis information should help answer your question. Let me know if you need anything else or want me to dig deeper into any specific aspect.`;
+      return `Based on the tool results I retrieved:\n\n${toolContext.slice(0, 400)}\n\nLet me know if you need anything else or want me to dig deeper.`;
     }
-
-    if (lower.includes("hello") || lower.includes("hi") || lower.includes("hey")) {
-      return "Hello! I'm your on-device Gemma 4 AI agent. I'm running fully locally on your device, which means your conversations stay private. I also have access to MCP tools that let me connect to external services when needed. What can I help you with today?";
+    if (lower.includes("hello") || lower.includes("hi") || lower.includes("hey") || lower.includes("שלום") || lower.includes("היי")) {
+      return "שלום! I'm your on-device Gemma 4 AI agent running fully locally. I support MCP tools for connecting to external services. What can I help you with?";
     }
-
-    if (lower.includes("what") && (lower.includes("you") || lower.includes("mcp") || lower.includes("can"))) {
-      return "I'm a Gemma 4-powered AI agent running locally on your device using Google's AICore framework. I support the Model Context Protocol (MCP), which lets me connect to external servers and use their tools — things like web search, code execution, database queries, and more. All language model inference happens on-device, keeping your data private. Only specific tool parameters are sent to MCP servers when you need external capabilities. Add MCP servers in the Servers tab to get started!";
+    if (lower.includes("privacy") || lower.includes("פרטיות")) {
+      return "All LLM inference runs entirely on your device. Your messages never leave your phone for AI processing. Only specific tool parameters are sent to MCP servers when you explicitly use a tool. Conversation history is stored in local device storage only.";
     }
+    return `I've processed your message. As an on-device Gemma 4 agent, I can reason through problems, answer from my knowledge base, and invoke MCP tools for live data. Connect an MCP server in the Servers tab to unlock web search, code execution, and more. How can I assist further?`;
+  }
 
-    if (lower.includes("help")) {
-      return "Here's how I can assist you:\n\n1. **Answer questions** directly from my on-device knowledge\n2. **Use MCP tools** to fetch live data, search the web, or interact with external services\n3. **Reason step-by-step** through complex problems, showing you my thought process in real time\n\nTo use external tools, add an MCP server in the Servers tab and I'll automatically discover the available capabilities. What would you like to explore?";
+  async releaseModel(): Promise<void> {
+    if (this.usingNative) {
+      try { await getNativeModule()?.releaseModel(); } catch { /* ignore */ }
     }
-
-    if (lower.includes("gemma") || lower.includes("model")) {
-      return "I'm powered by Gemma 4, Google's latest small language model optimized for on-device inference. The Gemma 4 E2B/E4B variants are designed specifically for mobile devices, offering a strong balance of intelligence and efficiency. The model runs entirely within Android AICore, so inference is fast, private, and works offline. My function-calling architecture enables seamless integration with MCP tools when external data is needed.";
-    }
-
-    if (lower.includes("privacy") || lower.includes("data") || lower.includes("secure")) {
-      return "Your privacy is a core design principle of this app. All language model inference happens completely on-device — your messages never leave your phone for AI processing. When you use MCP tools, only the specific parameters needed for that tool call are sent to the MCP server. The tool results come back to the on-device model for reasoning. Your conversation history is stored locally using AsyncStorage and is never transmitted to any server.";
-    }
-
-    return `I've processed your message: "${userMessage}". As an on-device AI agent, I can reason through problems, answer questions from my knowledge base, and invoke MCP tools when external capabilities are needed. To get the most out of me, try connecting an MCP server in the Servers tab — it will unlock real-time data access, web search, code execution, and more depending on the server's available tools. Is there a specific task I can help with?`;
+    this.modelLoaded = false;
+    this.usingNative = false;
   }
 }
 

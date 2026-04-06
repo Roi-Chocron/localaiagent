@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   },
   modelBadgeText: {
     fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
   },
   toolsBadge: {
     flexDirection: "row",
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   },
   toolsBadgeText: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
   clearBtn: {
     padding: 6,
@@ -207,12 +207,12 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 22,
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
     textAlign: "center",
   },
   emptySubtitle: {
     fontSize: 14,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     textAlign: "center",
     lineHeight: 20,
   },
@@ -234,6 +234,6 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
 });

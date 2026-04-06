@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 20,
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -303,12 +303,12 @@ const styles = StyleSheet.create({
   },
   modelName: {
     fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     marginBottom: 2,
   },
   modelDesc: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
   },
   modelStatus: {
     flexDirection: "row",
@@ -325,14 +325,14 @@ const styles = StyleSheet.create({
   },
   modelStatusText: {
     fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
   },
   section: {
     marginBottom: 20,
   },
   sectionTitle: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     letterSpacing: 0.8,
     textTransform: "uppercase",
     marginBottom: 8,
@@ -357,12 +357,12 @@ const styles = StyleSheet.create({
   },
   settingLabel: {
     fontSize: 14,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     marginBottom: 2,
   },
   settingDesc: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 16,
   },
   settingRight: {
@@ -372,11 +372,11 @@ const styles = StyleSheet.create({
   },
   settingValue: {
     fontSize: 13,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
   },
   numInput: {
     fontSize: 14,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     borderRadius: 8,
     borderWidth: 1,
     paddingHorizontal: 10,
@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
   },
   promptInput: {
     fontSize: 13,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 20,
     borderRadius: 10,
     borderWidth: 1,
@@ -408,7 +408,7 @@ const styles = StyleSheet.create({
   },
   savePromptText: {
     fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     color: "#fff",
   },
   privacyBadge: {
@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
   privacyText: {
     flex: 1,
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 18,
   },
 });

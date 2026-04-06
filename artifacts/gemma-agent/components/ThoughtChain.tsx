@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     letterSpacing: 0.3,
   },
   stepCount: {
@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
   },
   stepCountText: {
     fontSize: 10,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
   },
   liveIndicator: {
     width: 6,
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   },
   stepLabel: {
     fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     letterSpacing: 0.3,
     flex: 1,
   },
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   },
   toolBadgeText: {
     fontSize: 10,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
   expandIcon: {
     padding: 2,
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
   },
   stepText: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 18,
   },
   paramsBox: {
@@ -313,7 +313,7 @@ const styles = StyleSheet.create({
   },
   paramsLabel: {
     fontSize: 10,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     marginBottom: 4,
     letterSpacing: 0.5,
     textTransform: "uppercase",

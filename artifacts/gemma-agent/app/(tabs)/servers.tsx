@@ -150,12 +150,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 20,
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
     marginBottom: 2,
   },
   headerSubtitle: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
   },
   addBtn: {
     width: 40,
@@ -180,12 +180,12 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 20,
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
     lineHeight: 24,
   },
   statLabel: {
     fontSize: 10,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     letterSpacing: 0.3,
   },
   scroll: {
@@ -211,12 +211,12 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 20,
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
     textAlign: "center",
   },
   emptyDesc: {
     fontSize: 14,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     textAlign: "center",
     lineHeight: 21,
   },
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
   },
   emptyAddText: {
     fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     color: "#fff",
   },
   infoBox: {
@@ -244,11 +244,11 @@ const styles = StyleSheet.create({
   },
   infoTitle: {
     fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
   },
   infoText: {
     fontSize: 13,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 20,
   },
 });

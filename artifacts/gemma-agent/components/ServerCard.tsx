@@ -256,12 +256,12 @@ const styles = StyleSheet.create({
   },
   serverName: {
     fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     marginBottom: 2,
   },
   serverUrl: {
     fontSize: 11,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
   },
   statusRow: {
     flexDirection: "row",
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   },
   statusLabel: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
   badges: {
     flexDirection: "row",
@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 10,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
   toolsList: {
     borderTopWidth: 1,
@@ -312,12 +312,12 @@ const styles = StyleSheet.create({
   },
   toolName: {
     fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     marginBottom: 2,
   },
   toolDesc: {
     fontSize: 11,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 16,
   },
   errorBox: {
@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 11,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     flex: 1,
     lineHeight: 16,
   },
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 13,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
   },
   removeBtn: {
     width: 40,

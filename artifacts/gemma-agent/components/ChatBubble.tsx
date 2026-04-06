@@ -1,20 +1,28 @@
+import * as Haptics from "expo-haptics";
 import { Feather } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
+  I18nManager,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import * as Haptics from "expo-haptics";
 
-import { useColors } from "@/hooks/useColors";
 import type { ChatMessage } from "@/contexts/AgentContext";
+import { useColors } from "@/hooks/useColors";
 import { ThoughtChain } from "./ThoughtChain";
 
 interface ChatBubbleProps {
   message: ChatMessage;
+}
+
+/** Detect Hebrew / Arabic / RTL characters */
+const RTL_REGEX = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+
+function isRTLText(text: string): boolean {
+  return RTL_REGEX.test(text);
 }
 
 function TypingDots() {
@@ -24,7 +32,7 @@ function TypingDots() {
   const dot3 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const animDot = (dot: Animated.Value, delay: number) =>
+    const anim = (dot: Animated.Value, delay: number) =>
       Animated.loop(
         Animated.sequence([
           Animated.delay(delay),
@@ -33,19 +41,16 @@ function TypingDots() {
           Animated.delay(600),
         ])
       );
-
-    const a1 = animDot(dot1, 0);
-    const a2 = animDot(dot2, 150);
-    const a3 = animDot(dot3, 300);
+    const a1 = anim(dot1, 0);
+    const a2 = anim(dot2, 150);
+    const a3 = anim(dot3, 300);
     a1.start(); a2.start(); a3.start();
     return () => { a1.stop(); a2.stop(); a3.stop(); };
   }, []);
 
-  const dotStyle = (anim: Animated.Value) => ({
-    transform: [{ translateY: anim }],
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+  const dotStyle = (v: Animated.Value) => ({
+    transform: [{ translateY: v }],
+    width: 5, height: 5, borderRadius: 2.5,
     backgroundColor: colors.mutedForeground,
     marginHorizontal: 2,
   });
@@ -67,26 +72,21 @@ export function ChatBubble({ message }: ChatBubbleProps) {
 
   useEffect(() => {
     Animated.parallel([
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        tension: 80,
-        friction: 12,
-        useNativeDriver: true,
-      }),
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 250,
-        useNativeDriver: true,
-      }),
+      Animated.spring(slideAnim, { toValue: 0, tension: 80, friction: 12, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
     ]).start();
   }, []);
 
-  const handleLongPress = () => {
-    Haptics.selectionAsync();
-  };
+  const handleLongPress = () => Haptics.selectionAsync();
 
   const showThoughts = !isUser && (message.thoughtSteps?.length ?? 0) > 0;
   const showTyping = !isUser && message.isStreaming && !message.content;
+
+  // RTL detection per-message
+  const textIsRTL = isRTLText(message.content);
+  const writingDir = textIsRTL ? "rtl" : "ltr";
+  const textAlign = textIsRTL ? "right" : "left";
+  const fontFamily = textIsRTL ? "Rubik_400Regular" : "Rubik_400Regular";
 
   return (
     <Animated.View
@@ -104,10 +104,7 @@ export function ChatBubble({ message }: ChatBubbleProps) {
 
       <View style={[styles.bubbleWrapper, isUser ? styles.userBubbleWrapper : styles.agentBubbleWrapper]}>
         {showThoughts && (
-          <ThoughtChain
-            steps={message.thoughtSteps ?? []}
-            isStreaming={message.isStreaming}
-          />
+          <ThoughtChain steps={message.thoughtSteps ?? []} isStreaming={message.isStreaming} />
         )}
 
         <TouchableOpacity
@@ -126,7 +123,12 @@ export function ChatBubble({ message }: ChatBubbleProps) {
             <Text
               style={[
                 styles.messageText,
-                { color: isUser ? "#ffffff" : colors.foreground },
+                {
+                  color: isUser ? "#ffffff" : colors.foreground,
+                  fontFamily,
+                  textAlign,
+                  writingDirection: writingDir,
+                },
               ]}
             >
               {message.content}
@@ -134,7 +136,12 @@ export function ChatBubble({ message }: ChatBubbleProps) {
           )}
         </TouchableOpacity>
 
-        <Text style={[styles.timestamp, { color: colors.mutedForeground }]}>
+        <Text
+          style={[
+            styles.timestamp,
+            { color: colors.mutedForeground, textAlign: isUser ? "right" : "left" },
+          ]}
+        >
           {new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </Text>
       </View>
@@ -156,52 +163,26 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     gap: 8,
   },
-  userContainer: {
-    justifyContent: "flex-end",
-  },
-  agentContainer: {
-    justifyContent: "flex-start",
-  },
+  userContainer: { justifyContent: "flex-end" },
+  agentContainer: { justifyContent: "flex-start" },
   avatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
+    width: 28, height: 28, borderRadius: 14, borderWidth: 1,
+    alignItems: "center", justifyContent: "center", flexShrink: 0,
   },
-  bubbleWrapper: {
-    flex: 1,
-    maxWidth: "80%",
-  },
-  userBubbleWrapper: {
-    alignItems: "flex-end",
-  },
-  agentBubbleWrapper: {
-    alignItems: "flex-start",
-  },
-  bubble: {
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    maxWidth: "100%",
-  },
-  userBubble: {
-    borderBottomRightRadius: 4,
-  },
-  agentBubble: {
-    borderBottomLeftRadius: 4,
-    borderWidth: 1,
-  },
+  bubbleWrapper: { flex: 1, maxWidth: "80%" },
+  userBubbleWrapper: { alignItems: "flex-end" },
+  agentBubbleWrapper: { alignItems: "flex-start" },
+  bubble: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, maxWidth: "100%" },
+  userBubble: { borderBottomRightRadius: 4 },
+  agentBubble: { borderBottomLeftRadius: 4, borderWidth: 1 },
   messageText: {
     fontSize: 15,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     lineHeight: 22,
   },
   timestamp: {
     fontSize: 10,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_300Light",
     marginTop: 4,
     marginHorizontal: 4,
   },

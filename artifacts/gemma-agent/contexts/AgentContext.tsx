@@ -28,7 +28,7 @@ interface AgentContextValue {
   servers: MCPServer[];
   sendMessage: (text: string) => Promise<void>;
   clearMessages: () => void;
-  addServer: (name: string, url: string, transport: "sse" | "jsonrpc") => void;
+  addServer: (name: string, url: string, transport: "sse" | "jsonrpc" | "simulated", authToken?: string) => void;
   connectServer: (id: string) => Promise<void>;
   disconnectServer: (id: string) => Promise<void>;
   removeServer: (id: string) => Promise<void>;
@@ -70,7 +70,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         if (savedServers) {
           const savedServerList: MCPServer[] = JSON.parse(savedServers);
           savedServerList.forEach((s) => {
-            mcpConnector.addServer(s.name, s.url, s.transport);
+            mcpConnector.addServer(s.name, s.url, s.transport, s.authToken);
           });
         }
       } catch (_) {}
@@ -87,7 +87,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       gemma4Manager.setAvailableTools(tools);
       AsyncStorage.setItem(
         SERVERS_KEY,
-        JSON.stringify(newServers.map((s) => ({ name: s.name, url: s.url, transport: s.transport })))
+        JSON.stringify(newServers.map((s) => ({ name: s.name, url: s.url, transport: s.transport, authToken: s.authToken })))
       ).catch(() => {});
     });
     return unsubscribe;
@@ -204,8 +204,8 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addServer = useCallback(
-    (name: string, url: string, transport: "sse" | "jsonrpc") => {
-      mcpConnector.addServer(name, url, transport);
+    (name: string, url: string, transport: "sse" | "jsonrpc" | "simulated", authToken?: string) => {
+      mcpConnector.addServer(name, url, transport, authToken);
     },
     []
   );

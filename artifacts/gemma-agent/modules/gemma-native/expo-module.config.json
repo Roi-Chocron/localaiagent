@@ -1,0 +1,6 @@
+{
+  "name": "GemmaNative",
+  "android": {
+    "modules": ["expo.modules.gemmanative.GemmaNativeModule"]
+  }
+}

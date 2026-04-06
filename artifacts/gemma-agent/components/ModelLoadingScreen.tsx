@@ -193,13 +193,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: "700",
-    fontFamily: "Inter_700Bold",
+    fontFamily: "Rubik_700Bold",
     marginBottom: 8,
     textAlign: "center",
   },
   subtitle: {
     fontSize: 13,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     marginBottom: 40,
     textAlign: "center",
     letterSpacing: 0.5,
@@ -218,13 +218,13 @@ const styles = StyleSheet.create({
   },
   stage: {
     fontSize: 12,
-    fontFamily: "Inter_400Regular",
+    fontFamily: "Rubik_400Regular",
     marginBottom: 4,
     textAlign: "center",
   },
   percent: {
     fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: "Rubik_600SemiBold",
     marginBottom: 40,
   },
   badge: {
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 11,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Rubik_500Medium",
     textAlign: "center",
     letterSpacing: 0.3,
   },
