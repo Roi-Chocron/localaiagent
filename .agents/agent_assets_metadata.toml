@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "gsrjJbVSzevElKciDq_yp"
+uri = "file://artifacts/gemma-agent/assets/images/icon.png"
+type = "image"
+title = "gemma agent ai icon"
