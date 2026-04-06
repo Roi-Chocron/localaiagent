@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import React, { useState } from "react";
 import {
   Alert,
@@ -77,8 +78,9 @@ export default function SettingsScreen() {
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [privateMode, setPrivateMode] = useState(false);
 
+  const tabBarHeight = useBottomTabBarHeight();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
-  const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
+  const bottomInset = tabBarHeight + (Platform.OS === "web" ? 8 : insets.bottom);
 
   const handleSaveConfig = () => {
     const temp = parseFloat(temperature);

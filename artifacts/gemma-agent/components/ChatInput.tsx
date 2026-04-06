@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import * as Haptics from "expo-haptics";
 import React, { useRef, useState } from "react";
 import {
@@ -8,7 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
@@ -24,8 +24,11 @@ export function ChatInput({ onSend, isLoading, disabled }: ChatInputProps) {
   const [text, setText] = useState("");
   const insets = useSafeAreaInsets();
   const inputRef = useRef<TextInput>(null);
+  const tabBarHeight = useBottomTabBarHeight();
 
-  const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+  // Push the input above the absolutely-positioned tab bar.
+  // On web the tab bar is 84px; on native use the measured height.
+  const bottomPad = tabBarHeight + (Platform.OS === "web" ? 8 : insets.bottom);
 
   const handleSend = () => {
     const trimmed = text.trim();
@@ -44,7 +47,7 @@ export function ChatInput({ onSend, isLoading, disabled }: ChatInputProps) {
         {
           backgroundColor: colors.glassStrong,
           borderTopColor: colors.glassBorder,
-          paddingBottom: bottomPad + 8,
+          paddingBottom: bottomPad,
         },
       ]}
     >

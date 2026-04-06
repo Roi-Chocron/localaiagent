@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import React, { useState } from "react";
 import {
   Platform,
@@ -21,8 +22,9 @@ export default function ServersScreen() {
   const { servers, addServer, connectServer, disconnectServer, removeServer } = useAgent();
   const [showAddModal, setShowAddModal] = useState(false);
 
+  const tabBarHeight = useBottomTabBarHeight();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
-  const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
+  const bottomInset = tabBarHeight + (Platform.OS === "web" ? 8 : insets.bottom);
 
   const connectedServers = servers.filter((s) => s.status === "connected");
   const totalTools = connectedServers.reduce((acc, s) => acc + s.tools.length, 0);
