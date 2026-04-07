@@ -2,15 +2,20 @@
  * Gemma4Manager — On-Device LLM Inference
  *
  * Runtime behaviour:
- *   • Android (development build / EAS build): Calls the GemmaNative Expo
- *     module which wraps MediaPipe tasks-genai:0.10.20 and uses GPU/NPU
- *     acceleration via Android AICore.
- *   • Web / Expo Go / iOS (no native module): Falls back to a deterministic
- *     simulation so the app remains fully interactive for UI development.
+ *   • Android (development / EAS build) + native module available:
+ *       Calls GemmaNativeModule (Kotlin) which wraps MediaPipe tasks-genai
+ *       and runs GPU/NPU-accelerated inference with the local .task file
+ *       downloaded by ModelDownloader into documentDirectory/gemma.task.
  *
- * To use the real model, copy the Gemma 4 E2B/E4B .task file to the device:
- *   adb push gemma-4-it-e4b-gpu-int4.task /data/data/<pkg>/files/gemma4/model.task
- * Then set modelPath = "gemma4/model.task" in loadModel().
+ *   • Web / Expo Go / iOS (no native module):
+ *       Falls back to a deterministic simulation so the UI remains fully
+ *       interactive during development without the native build.
+ *
+ * Model file flow:
+ *   ModelDownloader downloads the file →
+ *   AgentContext.onModelDownloaded(path) is called →
+ *   startModelLoad(path) calls gemma4Manager.loadModel(onProgress, path) →
+ *   Kotlin module loads the .task file from `path` via setModelPath().
  */
 import { getEmitter, getNativeModule, isNativeAvailable } from "gemma-native";
 
@@ -35,7 +40,6 @@ export interface GenerationConfig {
 export interface Gemma4ManagerConfig {
   systemPrompt: string;
   generationConfig: GenerationConfig;
-  modelPath: string;
 }
 
 export interface ConversationMessage {
@@ -74,7 +78,7 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// ─── Prompt builder ────────────────────────────────────────────────────────
+// ─── Gemma 4 chat prompt formatter ────────────────────────────────────────────
 
 function buildGemmaPrompt(
   systemPrompt: string,
@@ -105,7 +109,7 @@ function buildGemmaPrompt(
   return `<start_of_turn>system\n${systemPrompt}${toolBlock}<end_of_turn>\n${turns}\n<start_of_turn>model\n`;
 }
 
-// ─── Main class ────────────────────────────────────────────────────────────
+// ─── Main class ────────────────────────────────────────────────────────────────
 
 export class Gemma4Manager {
   private config: Gemma4ManagerConfig;
@@ -117,7 +121,6 @@ export class Gemma4Manager {
   constructor(config?: Partial<Gemma4ManagerConfig>) {
     this.config = {
       systemPrompt: config?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
-      modelPath: config?.modelPath ?? "gemma4/model.task",
       generationConfig: config?.generationConfig ?? {
         temperature: 0.7,
         topP: 0.95,
@@ -127,13 +130,20 @@ export class Gemma4Manager {
     };
   }
 
-  // ── Load ──────────────────────────────────────────────────────────────────
-
-  async loadModel(onProgress?: (progress: number) => void): Promise<void> {
+  // ── Load ──────────────────────────────────────────────────────────────────────
+  //
+  // `modelFilePath` is the absolute path from expo-file-system:
+  //   FileSystem.documentDirectory + "gemma.task"
+  //   e.g. /data/user/0/com.gemmaagent.app/files/gemma.task
+  //
+  async loadModel(
+    onProgress?: (progress: number) => void,
+    modelFilePath?: string
+  ): Promise<void> {
     if (this.modelLoaded) return;
 
-    if (isNativeAvailable()) {
-      await this.loadNative(onProgress);
+    if (isNativeAvailable() && modelFilePath) {
+      await this.loadNative(onProgress, modelFilePath);
     } else {
       await this.loadSimulated(onProgress);
     }
@@ -141,7 +151,10 @@ export class Gemma4Manager {
     this.modelLoaded = true;
   }
 
-  private async loadNative(onProgress?: (progress: number) => void): Promise<void> {
+  private async loadNative(
+    onProgress?: (progress: number) => void,
+    modelFilePath?: string
+  ): Promise<void> {
     const mod = getNativeModule()!;
     const emitter = getEmitter()!;
 
@@ -150,14 +163,16 @@ export class Gemma4Manager {
       onProgress?.(e.progress);
     });
 
+    const { temperature, maxTokens, topK } = this.config.generationConfig;
+
+    // Pass the absolute file path from documentDirectory to the Kotlin module.
+    // The module calls LlmInferenceOptions.builder().setModelPath(resolvedPath)
+    // which loads the .task file directly from the filesystem (no asset copying).
+    const path = modelFilePath ?? "gemma.task";
+
     try {
-      onProgress?.(0.05);
-      await mod.loadModel(
-        this.config.modelPath,
-        this.config.generationConfig.maxTokens,
-        this.config.generationConfig.temperature,
-        this.config.generationConfig.topK
-      );
+      onProgress?.(0.02);
+      await mod.loadModel(path, maxTokens, temperature, topK);
       this.usingNative = true;
     } finally {
       sub.remove();
@@ -173,7 +188,7 @@ export class Gemma4Manager {
     }
   }
 
-  // ── State accessors ───────────────────────────────────────────────────────
+  // ── State ─────────────────────────────────────────────────────────────────────
 
   isModelLoaded(): boolean { return this.modelLoaded; }
   getModelLoadProgress(): number { return this.modelLoadProgress; }
@@ -184,7 +199,7 @@ export class Gemma4Manager {
   }
   getConfig(): Gemma4ManagerConfig { return this.config; }
 
-  // ── Generate ──────────────────────────────────────────────────────────────
+  // ── Generate ─────────────────────────────────────────────────────────────────
 
   async generateResponse(
     conversation: ConversationMessage[],
@@ -195,13 +210,12 @@ export class Gemma4Manager {
   ): Promise<string> {
     if (!this.modelLoaded) throw new Error("Model not loaded.");
 
-    if (this.usingNative) {
-      return this.generateNative(conversation, userMessage, onThought, onToken, executeTool);
-    }
-    return this.generateSimulated(conversation, userMessage, onThought, onToken, executeTool);
+    return this.usingNative
+      ? this.generateNative(conversation, userMessage, onThought, onToken, executeTool)
+      : this.generateSimulated(conversation, userMessage, onThought, onToken, executeTool);
   }
 
-  // ── Native path ───────────────────────────────────────────────────────────
+  // ── Native path ───────────────────────────────────────────────────────────────
 
   private async generateNative(
     conversation: ConversationMessage[],
@@ -221,60 +235,42 @@ export class Gemma4Manager {
       this.availableTools
     );
 
-    const toolSchemasJson = JSON.stringify(this.availableTools);
-
     let fullText = "";
-
     const tokenSub = emitter.addListener("onToken", (e) => {
-      if (!e.done && e.token) {
-        fullText += e.token;
-        onToken(e.token);
-      }
+      if (!e.done && e.token) { fullText += e.token; onToken(e.token); }
     });
 
     try {
-      const result = await mod.generateResponse(prompt, toolSchemasJson);
+      const result = await mod.generateResponse(prompt, JSON.stringify(this.availableTools));
 
       if (result.type === "tool_call") {
         const tc = result.data as { name: string; parameters: Record<string, unknown> };
 
         onThought({
-          id: makeId(),
-          type: "tool_call",
+          id: makeId(), type: "tool_call",
           content: `Invoking \`${tc.name}\` to gather the needed information.`,
-          toolName: tc.name,
-          toolParams: tc.parameters,
-          timestamp: Date.now(),
+          toolName: tc.name, toolParams: tc.parameters, timestamp: Date.now(),
         });
 
         let toolResult = "";
-        try {
-          toolResult = await executeTool(tc.name, tc.parameters);
-        } catch (e) {
-          toolResult = `Tool error: ${e instanceof Error ? e.message : String(e)}`;
-        }
+        try { toolResult = await executeTool(tc.name, tc.parameters); }
+        catch (e) { toolResult = `Tool error: ${e instanceof Error ? e.message : String(e)}`; }
 
         onThought({
-          id: makeId(),
-          type: "tool_result",
+          id: makeId(), type: "tool_result",
           content: toolResult.slice(0, 500) + (toolResult.length > 500 ? "..." : ""),
-          toolName: tc.name,
-          timestamp: Date.now(),
+          toolName: tc.name, timestamp: Date.now(),
         });
 
-        // Second pass: synthesize answer with tool result
         onThought({ id: makeId(), type: "answer", content: "Synthesizing final response...", timestamp: Date.now() });
 
-        const followUpConv: ConversationMessage[] = [
+        fullText = "";
+        const followUp = buildGemmaPrompt(this.config.systemPrompt, [
           ...conversation,
           { role: "user", content: userMessage },
           { role: "tool", content: toolResult, toolName: tc.name },
-        ];
-
-        const followUpPrompt = buildGemmaPrompt(this.config.systemPrompt, followUpConv, []);
-        fullText = "";
-
-        await mod.generateResponse(followUpPrompt, "[]");
+        ], []);
+        await mod.generateResponse(followUp, "[]");
         return fullText;
       }
 
@@ -285,7 +281,7 @@ export class Gemma4Manager {
     }
   }
 
-  // ── Simulation fallback ───────────────────────────────────────────────────
+  // ── Simulation fallback ───────────────────────────────────────────────────────
 
   private async generateSimulated(
     conversation: ConversationMessage[],
@@ -318,7 +314,6 @@ export class Gemma4Manager {
         content: toolResult.slice(0, 500) + (toolResult.length > 500 ? "..." : ""),
         toolName: selectedTool.name, timestamp: Date.now(),
       });
-
       toolContext = toolResult;
       await sleep(400);
     }

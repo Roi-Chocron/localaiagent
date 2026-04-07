@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ChatBubble } from "@/components/ChatBubble";
 import { ChatInput } from "@/components/ChatInput";
+import { ModelDownloader } from "@/components/ModelDownloader";
 import { ModelLoadingScreen } from "@/components/ModelLoadingScreen";
 import { useAgent } from "@/contexts/AgentContext";
 import { useColors } from "@/hooks/useColors";
@@ -52,12 +53,21 @@ function EmptyChat() {
 export default function ChatScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { messages, isLoading, isModelLoading, modelLoadProgress, sendMessage, clearMessages, servers } = useAgent();
+  const {
+    messages, isLoading, isModelLoading, isDownloadPhase,
+    modelLoadProgress, sendMessage, clearMessages, servers, onModelDownloaded,
+  } = useAgent();
   const flatListRef = useRef<FlatList>(null);
 
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const connectedCount = servers.filter((s) => s.status === "connected").length;
 
+  // Phase 1: Download model file (native Android builds only)
+  if (isDownloadPhase) {
+    return <ModelDownloader onComplete={onModelDownloaded} />;
+  }
+
+  // Phase 2: LLM engine initialisation
   if (isModelLoading) {
     return <ModelLoadingScreen progress={modelLoadProgress} />;
   }

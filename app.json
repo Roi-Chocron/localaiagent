@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "99651e6e-50cc-45c3-99ff-fa73f5c3cefa"
+      }
+    },
+    "android": {
+      "package": "com.roichocron.workspace"
+    },
+    "owner": "roichocron",
+    "slug": "workspace"
+  }
+}

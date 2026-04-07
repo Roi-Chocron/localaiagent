@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Gemma 4 MCP Agent",
-    "slug": "gemma-agent",
+    "slug": "workspace",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -14,9 +14,17 @@
       "backgroundColor": "#0a0a14"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.gemmaagent.app"
     },
-    "android": {},
+    "android": {
+      "package": "com.gemmaagent.app",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },

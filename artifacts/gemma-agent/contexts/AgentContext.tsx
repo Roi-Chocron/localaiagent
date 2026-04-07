@@ -10,6 +10,7 @@ import React, {
 
 import { gemma4Manager, type ConversationMessage, type ThoughtStep } from "@/lib/Gemma4Manager";
 import { mcpConnector, type MCPServer } from "@/lib/MCPConnector";
+import { isNativeAvailable } from "gemma-native";
 
 export interface ChatMessage {
   id: string;
@@ -23,6 +24,9 @@ export interface ChatMessage {
 interface AgentContextValue {
   messages: ChatMessage[];
   isLoading: boolean;
+  // Download phase (only on native Android builds)
+  isDownloadPhase: boolean;
+  // Model loading phase (after download is done or on simulation)
   isModelLoading: boolean;
   modelLoadProgress: number;
   servers: MCPServer[];
@@ -32,6 +36,8 @@ interface AgentContextValue {
   connectServer: (id: string) => Promise<void>;
   disconnectServer: (id: string) => Promise<void>;
   removeServer: (id: string) => Promise<void>;
+  /** Called by ModelDownloader when the .task file is ready on-device. */
+  onModelDownloaded: (localFilePath: string) => void;
 }
 
 const AgentContext = createContext<AgentContextValue | null>(null);
@@ -46,10 +52,12 @@ function makeId(): string {
 export function AgentProvider({ children }: { children: React.ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isModelLoading, setIsModelLoading] = useState(true);
+  const [isModelLoading, setIsModelLoading] = useState(false);
   const [modelLoadProgress, setModelLoadProgress] = useState(0);
   const [servers, setServers] = useState<MCPServer[]>([]);
+  const [isDownloadPhase, setIsDownloadPhase] = useState(false);
   const conversationRef = useRef<ConversationMessage[]>([]);
+  const modelInitialisedRef = useRef(false);
 
   // Load persisted data
   useEffect(() => {
@@ -87,22 +95,61 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       gemma4Manager.setAvailableTools(tools);
       AsyncStorage.setItem(
         SERVERS_KEY,
-        JSON.stringify(newServers.map((s) => ({ name: s.name, url: s.url, transport: s.transport, authToken: s.authToken })))
+        JSON.stringify(
+          newServers.map((s) => ({
+            name: s.name,
+            url: s.url,
+            transport: s.transport,
+            authToken: s.authToken,
+          }))
+        )
       ).catch(() => {});
     });
     return unsubscribe;
   }, []);
 
-  // Load the model
+  // Decide initial boot phase
   useEffect(() => {
-    gemma4Manager
-      .loadModel((progress) => {
-        setModelLoadProgress(progress);
-      })
-      .then(() => {
-        setIsModelLoading(false);
-      });
+    if (isNativeAvailable()) {
+      // Real native build: wait for ModelDownloader to supply the file path
+      setIsDownloadPhase(true);
+    } else {
+      // Expo Go / web: skip download, run simulated loading immediately
+      startModelLoad(undefined);
+    }
   }, []);
+
+  /** Internal: starts loading the LLM (with an optional explicit file path). */
+  const startModelLoad = useCallback(async (filePath: string | undefined) => {
+    if (modelInitialisedRef.current) return;
+    modelInitialisedRef.current = true;
+
+    setIsModelLoading(true);
+    setModelLoadProgress(0);
+
+    try {
+      await gemma4Manager.loadModel(
+        (progress) => setModelLoadProgress(progress),
+        filePath
+      );
+    } catch (e) {
+      console.error("Model load error:", e);
+    } finally {
+      setIsModelLoading(false);
+    }
+  }, []);
+
+  /**
+   * Called by ModelDownloader once the .task file exists at `localFilePath`.
+   * Transitions the app from download phase → model loading phase.
+   */
+  const onModelDownloaded = useCallback(
+    (localFilePath: string) => {
+      setIsDownloadPhase(false);
+      startModelLoad(localFilePath);
+    },
+    [startModelLoad]
+  );
 
   const persistMessages = useCallback(async (msgs: ChatMessage[]) => {
     try {
@@ -176,15 +223,11 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
           persistMessages(updated);
           return updated;
         });
-      } catch (err) {
+      } catch {
         setMessages((prev) => {
           const updated = prev.map((m) =>
             m.id === assistantId
-              ? {
-                  ...m,
-                  content: "Sorry, I encountered an error. Please try again.",
-                  isStreaming: false,
-                }
+              ? { ...m, content: "Sorry, I encountered an error. Please try again.", isStreaming: false }
               : m
           );
           persistMessages(updated);
@@ -227,6 +270,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       value={{
         messages,
         isLoading,
+        isDownloadPhase,
         isModelLoading,
         modelLoadProgress,
         servers,
@@ -236,6 +280,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         connectServer,
         disconnectServer,
         removeServer,
+        onModelDownloaded,
       }}
     >
       {children}
